@@ -74,6 +74,8 @@ def L2T_STARS(
     threads: Union[int, str] = THREADS,
     num_workers: int = WORKERS,
     overwrite: bool = OVERWRITE,
+    HLS_connection: HLS2Connection = None,
+    VCD43NRT_connection: VCD43NRT = None,
 ) -> int:
     """
     ECOSTRESS Collection 3 L2T_STARS PGE (Product Generation Executive).
@@ -84,10 +86,8 @@ def L2T_STARS(
         if backend not in ("rust", "julia"):
             raise ValueError(f"Unsupported STARS fusion backend: {backend!r} (expected 'rust' or 'julia')")
 
-        # Load and parse the run-configuration file
         runconfig = L2TSTARSConfig(runconfig_filename)
 
-        # Configure logging with the specified log filename from runconfig
         working_directory = runconfig.working_directory
         granule_ID = runconfig.granule_ID
         log_filename = join(working_directory, "log", f"{granule_ID}.log")
@@ -98,7 +98,6 @@ def L2T_STARS(
         logger.info(f"Granule ID: {cl.val(granule_ID)}")
         logger.info(f"Fusion backend: {cl.val(backend)}")
 
-        # Extract paths from the run-config
         L2T_STARS_granule_directory = runconfig.L2T_STARS_granule_directory
         logger.info(f"Granule directory: {cl.dir(L2T_STARS_granule_directory)}")
         L2T_STARS_zip_filename = runconfig.L2T_STARS_zip_filename
@@ -106,7 +105,6 @@ def L2T_STARS(
         L2T_STARS_browse_filename = runconfig.L2T_STARS_browse_filename
         logger.info(f"Browse filename: " + cl.file(L2T_STARS_browse_filename))
 
-        # Check if the final product already exists and 'overwrite' is not enabled
         if not overwrite and exists(L2T_STARS_zip_filename) and exists(L2T_STARS_browse_filename):
             logger.info(f"Found existing L2T STARS file: {L2T_STARS_zip_filename}")
             logger.info(f"Found existing L2T STARS preview: {L2T_STARS_browse_filename}")
@@ -140,13 +138,11 @@ def L2T_STARS(
         L2T_LSTE_filename = runconfig.L2T_LSTE_filename
         logger.info(f"Input L2T LSTE file: {cl.file(L2T_LSTE_filename)}")
 
-        # Validate existence of input L2T LSTE file
         if not exists(L2T_LSTE_filename):
             raise InputFilesInaccessible(
                 f"L2T LSTE file does not exist: {L2T_LSTE_filename}"
             )
 
-        # Determine collection from the L2T LSTE filename
         collection = basename(L2T_LSTE_filename).split("_")[0]
 
         if collection == "ECOv003":
@@ -188,7 +184,6 @@ def L2T_STARS(
             if isinstance(date_UTC, str):
                 date_UTC = parser.parse(date_UTC).date()
 
-        # Load prior data if specified in the run-config
         L2T_STARS_prior_filename = runconfig.L2T_STARS_prior_filename
         prior = load_prior(
             tile=tile,
@@ -236,21 +231,24 @@ def L2T_STARS(
                 f"Found L2T STARS product zip: {cl.file(L2T_STARS_zip_filename)}. Overwrite is True, proceeding."
             )
 
-        logger.info(f"Connecting to CMR Search server: {CMR_SEARCH_URL}")
-        try:
-            HLS_connection = HLS2Connection(
-                working_directory=working_directory,
-                download_directory=HLS_download_directory,
-                target_resolution=target_resolution,
-            )
-        except CMRServerUnreachable as e:
-            logger.exception(e)
-            raise AuxiliaryServerUnreachable(
-                f"Unable to connect to CMR Search server: {CMR_SEARCH_URL}"
-            )
-
         if not sentinel_tiles.land(tile=tile):
             raise LandFilter(f"Sentinel tile {tile} is not on land. Skipping processing.")
+
+        if HLS_connection is None:
+            logger.info(f"Connecting to CMR Search server: {CMR_SEARCH_URL}")
+            try:
+                HLS_connection = HLS2Connection(
+                    working_directory=working_directory,
+                    download_directory=HLS_download_directory,
+                    target_resolution=target_resolution,
+                )
+            except CMRServerUnreachable as e:
+                logger.exception(e)
+                raise AuxiliaryServerUnreachable(
+                    f"Unable to connect to CMR Search server: {CMR_SEARCH_URL}"
+                )
+        else:
+            logger.info("Reusing provided HLS2Connection instance.")
 
         if isinstance(viirs_mission_priority, str):
             viirs_mission_priority = tuple(
@@ -264,27 +262,30 @@ def L2T_STARS(
         if not viirs_mission_priority:
             raise ValueError("VIIRS mission priority cannot be empty")
 
-        logger.info(
-            f"VCD43NRT mission priority: {', '.join(viirs_mission_priority)}"
-        )
-        try:
-            VCD43NRT_connection = VCD43NRT(
-                working_directory=working_directory,
-                download_directory=VCD43NRT_download_directory,
-                mosaic_directory=VCD43NRT_mosaic_directory,
-                GEOS5FP_download=GEOS5FP_download_directory,
-                VNP09GA_directory=VCD43NRT_input_products_directory,
-                VCD43NRT_directory=VCD43NRT_products_directory,
-                VCD43NRT_staging_directory=VCD43NRT_staging_directory,
-                mission=viirs_mission_priority[0],
-                mission_priority=viirs_mission_priority,
-                fallback_mode=True,
+        if VCD43NRT_connection is None:
+            logger.info(
+                f"VCD43NRT mission priority: {', '.join(viirs_mission_priority)}"
             )
-        except VCD43NRTCMRServerUnreachable as e:
-            logger.exception(e)
-            raise AuxiliaryServerUnreachable(
-                "Unable to connect to the VIIRS CMR search service."
-            )
+            try:
+                VCD43NRT_connection = VCD43NRT(
+                    working_directory=working_directory,
+                    download_directory=VCD43NRT_download_directory,
+                    mosaic_directory=VCD43NRT_mosaic_directory,
+                    GEOS5FP_download=GEOS5FP_download_directory,
+                    VNP09GA_directory=VCD43NRT_input_products_directory,
+                    VCD43NRT_directory=VCD43NRT_products_directory,
+                    VCD43NRT_staging_directory=VCD43NRT_staging_directory,
+                    mission=viirs_mission_priority[0],
+                    mission_priority=viirs_mission_priority,
+                    fallback_mode=True,
+                )
+            except VCD43NRTCMRServerUnreachable as e:
+                logger.exception(e)
+                raise AuxiliaryServerUnreachable(
+                    "Unable to connect to the VIIRS CMR search service."
+                )
+        else:
+            logger.info("Reusing provided VCD43NRT connection instance.")
 
         NDVI_VCD43NRT_connection = VCD43NRT_connection
         albedo_VCD43NRT_connection = VCD43NRT_connection
@@ -417,7 +418,6 @@ def L2T_STARS(
                 num_workers=num_workers,
             )
 
-    # --- Exception Handling for PGE ---
     except VCD43NRTDownloadFailed as exception:
         logger.exception(exception)
         exit_code = DOWNLOAD_FAILED
@@ -673,4 +673,4 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(argv=sys.argv))

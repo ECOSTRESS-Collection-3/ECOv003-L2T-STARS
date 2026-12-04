@@ -9,9 +9,12 @@ from typing import List
 from uuid import uuid4
 from dateutil import parser
 import colored_logging as cl
-import argparse  # Import argparse for command-line argument parsing
+import argparse
 
 from sentinel_tiles import SentinelTileGrid
+from harmonized_landsat_sentinel import HLS2Connection, CMRServerUnreachable, CMR_SEARCH_URL
+from VCD43NRT import VCD43NRT
+from VCD43NRT.exceptions import CMRServerUnreachable as VCD43NRTCMRServerUnreachable
 
 from ECOv003_granules import L2TLSTE
 from ECOv003_exit_codes import *
@@ -23,13 +26,11 @@ from .L2T_STARS import L2T_STARS
 
 from .version import __version__
 
-# Configure the logger for the module
 logger = logging.getLogger(__name__)
 
-# Define the template for the ECOv003_DL run-config XML
 ECOv003_DL_TEMPLATE = join(abspath(dirname(__file__)), "ECOv003_DL.xml")
-# Default build ID
 BUILD = "0700"
+
 
 def generate_downloader_runconfig(
         L2G_LSTE_filename: str,
@@ -52,159 +53,99 @@ def generate_downloader_runconfig(
         template_filename: str = None) -> str:
     """
     Generates an ECOv003 Downloader run-config XML file.
-
-    Args:
-        L2G_LSTE_filename (str): Path to the L2G LSTE input file.
-        L2T_LSTE_filenames (List[str]): List of paths to L2T LSTE input files.
-        orbit (int, optional): Orbit number. Defaults to None, extracted from L2G filename.
-        scene (int, optional): Scene ID. Defaults to None, extracted from L2G filename.
-        working_directory (str, optional): Working directory for the PGE. Defaults to None,
-                                           derived from run ID.
-        L2T_STARS_sources_directory (str, optional): Directory for L2T STARS sources. Defaults to None,
-                                                     derived from working directory.
-        L2T_STARS_indices_directory (str, optional): Directory for L2T STARS indices. Defaults to None,
-                                                     derived from working directory.
-        L2T_STARS_model_directory (str, optional): Directory for L2T STARS model files. Defaults to None,
-                                                   derived from working directory.
-        executable_filename (str, optional): Path to the ECOv003_DL executable. Defaults to None,
-                                             searches PATH or uses "ECOv003_DL".
-        runconfig_filename (str, optional): Output run-config filename. Defaults to None,
-                                            derived from working directory and run ID.
-        log_filename (str, optional): Output log filename. Defaults to None,
-                                      derived from working directory and run ID.
-        build (str, optional): Build ID. Defaults to DEFAULT_BUILD.
-        processing_node (str, optional): Name of the processing node. Defaults to current hostname.
-        production_datetime (datetime, optional): Production date and time. Defaults to UTC now.
-        job_ID (str, optional): Job ID. Defaults to production_datetime.
-        instance_ID (str, optional): Instance ID. Defaults to a new UUID.
-        product_counter (int, optional): Product counter. Defaults to 1.
-        template_filename (str, optional): Path to the run-config XML template. Defaults to ECOv003_DL_TEMPLATE.
-
-    Returns:
-        str: The absolute path to the generated run-config XML file.
-
-    Raises:
-        IOError: If the L2G LSTE file is not found.
-        ValueError: If no L2T LSTE filenames are provided.
     """
-    # Resolve absolute path for L2G LSTE filename
     L2G_LSTE_filename = abspath(expanduser(L2G_LSTE_filename))
 
-    # Check if L2G LSTE file exists
     if not exists(L2G_LSTE_filename):
         raise IOError(f"L2G LSTE file not found: {L2G_LSTE_filename}")
 
     logger.info(f"L2G LSTE file: {cl.file(L2G_LSTE_filename)}")
-    # Extract source granule ID from L2G LSTE filename
     source_granule_ID = splitext(basename(L2G_LSTE_filename))[0]
     logger.info(f"source granule ID: {cl.name(source_granule_ID)}")
 
-    # Determine orbit number
     if orbit is None:
         orbit = int(source_granule_ID.split("_")[-5])
     logger.info(f"orbit: {cl.val(orbit)}")
 
-    # Determine scene ID
     if scene is None:
         scene = int(source_granule_ID.split("_")[-4])
     logger.info(f"scene: {cl.val(scene)}")
 
-    # Set template filename
     if template_filename is None:
         template_filename = ECOv003_DL_TEMPLATE
     template_filename = abspath(expanduser(template_filename))
 
-    # Generate run ID
     run_ID = f"ECOv003_DL_{orbit:05d}_{scene:05d}"
 
-    # Determine working directory
     if working_directory is None:
         working_directory = run_ID
     working_directory = abspath(expanduser(working_directory))
 
-    # Determine run-config filename
     if runconfig_filename is None:
         runconfig_filename = join(working_directory, "runconfig", f"{run_ID}.xml")
     runconfig_filename = abspath(expanduser(runconfig_filename))
 
-    # Determine L2T STARS sources directory
     if L2T_STARS_sources_directory is None:
         L2T_STARS_sources_directory = join(working_directory, STARS_SOURCES_DIRECTORY)
     L2T_STARS_sources_directory = abspath(expanduser(L2T_STARS_sources_directory))
 
-    # Determine L2T STARS indices directory
     if L2T_STARS_indices_directory is None:
         L2T_STARS_indices_directory = join(working_directory, STARS_INDICES_DIRECTORY)
     L2T_STARS_indices_directory = abspath(expanduser(L2T_STARS_indices_directory))
 
-    # Determine L2T STARS model directory
     if L2T_STARS_model_directory is None:
         L2T_STARS_model_directory = join(working_directory, STARS_MODEL_DIRECTORY)
     L2T_STARS_model_directory = abspath(expanduser(L2T_STARS_model_directory))
 
-    # Determine executable filename
     if executable_filename is None:
         executable_filename = which("ECOv003_DL")
     if executable_filename is None:
-        executable_filename = "ECOv003_DL" # Fallback if not found in PATH
+        executable_filename = "ECOv003_DL"
 
-    # Determine log filename
     if log_filename is None:
         log_filename = join(working_directory, f"{run_ID}.log")
     log_filename = abspath(expanduser(log_filename))
 
-    # Set build ID
     if build is None:
         build = BUILD
 
-    # Set processing node
     if processing_node is None:
         processing_node = socket.gethostname()
 
-    # Set production datetime
     if production_datetime is None:
         production_datetime = datetime.utcnow()
-    # Convert datetime object to string if it's not already
     if isinstance(production_datetime, datetime):
         production_datetime = str(production_datetime)
 
-    # Set job ID
     if job_ID is None:
         job_ID = production_datetime
 
-    # Set instance ID
     if instance_ID is None:
         instance_ID = str(uuid4())
 
-    # Set product counter
     if product_counter is None:
         product_counter = 1
 
     logger.info(f"generating run-config for orbit {cl.val(orbit)} scene {cl.val(scene)}")
     logger.info(f"loading ECOv003_DL template: {cl.file(template_filename)}")
 
-    # Read the template file content
     with open(template_filename, "r") as file:
         template = file.read()
 
-    # Replace placeholders in the template with actual values
     logger.info(f"orbit: {cl.val(orbit)}")
     template = template.replace("orbit_number", f"{orbit:05d}")
     logger.info(f"scene: {cl.val(scene)}")
     template = template.replace("scene_ID", f"{scene:03d}")
 
-    # Ensure L2G_LSTE_filename is absolute
     L2G_LSTE_filename = abspath(expanduser(L2G_LSTE_filename))
     logger.info(f"L2G_LSTE file: {cl.file(L2G_LSTE_filename)}")
     template = template.replace("L2G_LSTE_filename", L2G_LSTE_filename)
 
-    # Check if L2T LSTE filenames are provided
     if len(L2T_LSTE_filenames) == 0:
         raise ValueError(f"no L2T LSTE filenames given")
 
     logger.info(f"listing {len(L2T_LSTE_filenames)} L2T_LSTE files: ")
 
-    # Format L2T LSTE filenames into XML elements
     L2T_LSTE_filenames_XML = "\n            ".join([
         f"<element>{abspath(expanduser(filename))}</element>"
         for filename
@@ -239,11 +180,9 @@ def generate_downloader_runconfig(
     logger.info(f"product counter: {cl.val(product_counter)}")
     template = template.replace("product_counter", f"{product_counter:02d}")
 
-    # Create directory for the run-config file if it doesn't exist
     makedirs(dirname(abspath(runconfig_filename)), exist_ok=True)
     logger.info(f"writing run-config file: {cl.file(runconfig_filename)}")
 
-    # Write the modified template to the run-config file
     with open(runconfig_filename, "w") as file:
         file.write(template)
 
@@ -260,7 +199,6 @@ class ECOv003DLConfig(ECOSTRESSRunConfig):
             logger.info(f"loading ECOv003_DL run-config: {cl.file(filename)}")
             runconfig = read_runconfig(filename)
 
-            # Validate and extract working directory
             if "StaticAncillaryFileGroup" not in runconfig:
                 raise MissingRunConfigValue(f"missing StaticAncillaryFileGroup in ECOv003_DL run-config: {filename}")
             if "ECOv003_DL_WORKING" not in runconfig["StaticAncillaryFileGroup"]:
@@ -269,32 +207,27 @@ class ECOv003DLConfig(ECOSTRESSRunConfig):
             working_directory = abspath(runconfig["StaticAncillaryFileGroup"]["ECOv003_DL_WORKING"])
             logger.info(f"working directory: {cl.dir(working_directory)}")
 
-            # Validate and extract L2T STARS sources directory
             if "L2T_STARS_SOURCES" not in runconfig["StaticAncillaryFileGroup"]:
                 raise MissingRunConfigValue(
                     f"missing StaticAncillaryFileGroup/L2T_STARS_SOURCES in ECOv003_DL run-config: {filename}")
             L2T_STARS_sources_directory = abspath(runconfig["StaticAncillaryFileGroup"]["L2T_STARS_SOURCES"])
             logger.info(f"L2T STARS sources directory: {cl.dir(L2T_STARS_sources_directory)}")
 
-            # Validate and extract L2T STARS indices directory
             if "L2T_STARS_INDICES" not in runconfig["StaticAncillaryFileGroup"]:
                 raise MissingRunConfigValue(
                     f"missing StaticAncillaryFileGroup/L2T_STARS_INDICES in ECOv003_DL run-config: {filename}")
             L2T_STARS_indices_directory = abspath(runconfig["StaticAncillaryFileGroup"]["L2T_STARS_INDICES"])
             logger.info(f"L2T STARS indices directory: {cl.dir(L2T_STARS_indices_directory)}")
 
-            # Validate and extract L2T STARS model directory
             if "L2T_STARS_MODEL" not in runconfig["StaticAncillaryFileGroup"]:
                 raise MissingRunConfigValue(
                     f"missing StaticAncillaryFileGroup/L2T_STARS_MODEL in ECOv003_DL run-config: {filename}")
             L2T_STARS_model_directory = abspath(runconfig["StaticAncillaryFileGroup"]["L2T_STARS_MODEL"])
             logger.info(f"L2T STARS model directory: {cl.dir(L2T_STARS_model_directory)}")
 
-            # Validate ProductPathGroup
             if "ProductPathGroup" not in runconfig:
                 raise MissingRunConfigValue(f"missing ProductPathGroup in ECOv003_DL run-config: {filename}")
 
-            # Validate and extract InputFileGroup and L2G_LSTE
             if "InputFileGroup" not in runconfig:
                 raise MissingRunConfigValue(f"missing InputFileGroup in ECOv003_DL run-config: {filename}")
             if "L2G_LSTE" not in runconfig["InputFileGroup"]:
@@ -302,14 +235,12 @@ class ECOv003DLConfig(ECOSTRESSRunConfig):
             L2G_LSTE_filename = abspath(runconfig["InputFileGroup"]["L2G_LSTE"])
             logger.info(f"L2G_LSTE file: {cl.file(L2G_LSTE_filename)}")
 
-            # Validate and extract L2T_LSTE filenames
             if "L2T_LSTE" not in runconfig["InputFileGroup"]:
                 raise MissingRunConfigValue(
                     f"missing InputFileGroup/L2T_LSTE in ECOv003_DL run-config: {filename}")
             L2T_LSTE_filenames = runconfig["InputFileGroup"]["L2T_LSTE"]
             logger.info(f"reading {len(L2T_LSTE_filenames)} L2T_LSTE files")
 
-            # Extract orbit and scene IDs
             orbit = int(runconfig["Geometry"]["OrbitNumber"])
             logger.info(f"orbit: {cl.val(orbit)}")
             if "SceneId" not in runconfig["Geometry"]:
@@ -317,26 +248,21 @@ class ECOv003DLConfig(ECOSTRESSRunConfig):
             scene = int(runconfig["Geometry"]["SceneId"])
             logger.info(f"scene: {cl.val(scene)}")
 
-            # Extract build ID
             if "BuildID" not in runconfig["PrimaryExecutable"]:
                 raise MissingRunConfigValue(
                     f"missing PrimaryExecutable/BuildID in L1_L2_RAD_LSTE run-config {filename}")
             build = str(runconfig["PrimaryExecutable"]["BuildID"])
 
-            # Extract product counter
             if "ProductCounter" not in runconfig["ProductPathGroup"]:
                 raise MissingRunConfigValue(
                     f"missing ProductPathGroup/ProductCounter in L1_L2_RAD_LSTE run-config {filename}")
             product_counter = int(runconfig["ProductPathGroup"]["ProductCounter"])
 
-            # Determine UTC time from L2G LSTE filename (assuming a specific naming convention)
             time_UTC = parser.parse(basename(L2G_LSTE_filename).split("_")[-3])
 
-            # Define PGE name and version
             PGE_name = "DOWNLOADER"
             PGE_version = __version__
 
-            # Store extracted configuration values as attributes
             self.working_directory = working_directory
             self.L2G_LSTE_filename = L2G_LSTE_filename
             self.L2T_LSTE_filenames = L2T_LSTE_filenames
@@ -350,13 +276,10 @@ class ECOv003DLConfig(ECOSTRESSRunConfig):
             self.PGE_name = PGE_name
             self.PGE_version = PGE_version
         except MissingRunConfigValue as e:
-            # Re-raise specific run-config value errors
             raise e
         except ECOSTRESSExitCodeException as e:
-            # Re-raise specific ECOSTRESS exit code exceptions
             raise e
         except Exception as e:
-            # Catch all other exceptions and wrap them in UnableToParseRunConfig
             logger.exception(e)
             raise UnableToParseRunConfig(f"unable to parse run-config file: {filename}")
 
@@ -364,30 +287,19 @@ class ECOv003DLConfig(ECOSTRESSRunConfig):
 def ECOv003_DL(runconfig_filename: str, tiles: List[str] = None) -> int:
     """
     ECOSTRESS Collection 3 Downloader PGE.
-    This function orchestrates the download process for data required for L2T LSTE product generation.
-
-    Args:
-        runconfig_filename (str): Filename for the XML run-config.
-        tiles (List[str], optional): A list of specific Sentinel tile IDs to process. If None, all tiles
-                                     listed in the run-config will be considered. Defaults to None.
-
-    Returns:
-        int: An exit code indicating the success or failure of the operation.
+    Orchestrates source data downloads across all land tiles in a scene while
+    reusing SentinelTileGrid, HLS2Connection, and VCD43NRT instances across tiles.
     """
     exit_code = SUCCESS_EXIT_CODE
 
-    # Configure colored logging for better readability in the console
     cl.configure()
-    # Get logger for this function (redundant if already configured globally, but good practice)
     logger = logging.getLogger(__name__)
 
     try:
-        logger.info(f"ECOSTRESS Collection 2 Downloader PGE ({cl.val(__version__)})")
+        logger.info(f"ECOSTRESS Collection 3 Downloader PGE ({cl.val(__version__)})")
         logger.info(f"run-config: {cl.file(runconfig_filename)}")
-        # Load and parse the run-config file
         runconfig = ECOv003DLConfig(runconfig_filename)
 
-        # Extract parameters from the loaded run-config
         working_directory = runconfig.working_directory
         logger.info(f"working directory: {cl.dir(working_directory)}")
         L2T_STARS_sources_directory = runconfig.L2T_STARS_sources_directory
@@ -404,26 +316,25 @@ def ECOv003_DL(runconfig_filename: str, tiles: List[str] = None) -> int:
         scene = runconfig.scene
         logger.info(f"scene: {cl.val(scene)}")
 
-        time_UTC = runconfig.time_UTC # Already parsed in ECOv003DLConfig
+        time_UTC = runconfig.time_UTC
 
         L2T_LSTE_filenames = runconfig.L2T_LSTE_filenames
         logger.info(
             f"processing {cl.val(len(L2T_LSTE_filenames))} tiles for orbit {cl.val(orbit)} scene {cl.val(scene)}")
 
-        # Iterate through each L2T LSTE filename (representing a tile)
+        # Instantiate SentinelTileGrid once per scene rather than inside the per-tile loop
+        sentinel_tiles = SentinelTileGrid(target_resolution=TARGET_RESOLUTION)
+        HLS_connection = None
+        VCD43NRT_connection = None
+
         for L2T_LSTE_filename in L2T_LSTE_filenames:
-            # Create an L2TLSTE granule object to extract tile information
             L2T_LSTE_granule = L2TLSTE(L2T_LSTE_filename)
             tile = L2T_LSTE_granule.tile
-            # Initialize SentinelTileGrid to check if the tile is on land
-            sentinel_tiles = SentinelTileGrid(target_resolution=70)
 
-            # Check if the Sentinel tile is on land
             if not sentinel_tiles.land(tile):
                 logger.warning(f"Sentinel tile {tile} is not on land. Skipping processing for this tile.")
-                continue # Skip to the next tile
+                continue
 
-            # If specific tiles are provided via arguments, skip if current tile is not in the list
             if tiles is not None and tile not in tiles:
                 logger.info(f"Skipping tile {tile} as it's not in the specified --tiles list.")
                 continue
@@ -431,7 +342,50 @@ def ECOv003_DL(runconfig_filename: str, tiles: List[str] = None) -> int:
             logger.info(f"L2T LSTE filename: {cl.file(L2T_LSTE_filename)}")
             logger.info(f"orbit: {cl.val(orbit)} scene: {cl.val(scene)} tile: {cl.val(tile)}")
 
-            # Generate the run-config for the L2T_STARS process for the current tile
+            # Lazily initialize shared connections once on the first valid land tile
+            if HLS_connection is None:
+                HLS_download_directory = join(L2T_STARS_sources_directory, HLS_DOWNLOAD_DIRECTORY)
+                logger.info(f"Connecting to CMR Search server: {CMR_SEARCH_URL}")
+                try:
+                    HLS_connection = HLS2Connection(
+                        working_directory=working_directory,
+                        download_directory=HLS_download_directory,
+                        target_resolution=TARGET_RESOLUTION,
+                    )
+                except CMRServerUnreachable as e:
+                    logger.exception(e)
+                    raise AuxiliaryServerUnreachable(
+                        f"Unable to connect to CMR Search server: {CMR_SEARCH_URL}"
+                    )
+
+            if VCD43NRT_connection is None:
+                VCD43NRT_download_directory = join(L2T_STARS_sources_directory, VCD43NRT_DOWNLOAD_DIRECTORY)
+                VCD43NRT_mosaic_directory = join(L2T_STARS_sources_directory, VCD43NRT_MOSAIC_DIRECTORY)
+                GEOS5FP_download_directory = join(L2T_STARS_sources_directory, GEOS5FP_DOWNLOAD_DIRECTORY)
+                VCD43NRT_input_products_directory = join(
+                    L2T_STARS_sources_directory, VCD43NRT_INPUT_PRODUCTS_DIRECTORY
+                )
+                VCD43NRT_products_directory = join(L2T_STARS_sources_directory, VCD43NRT_PRODUCTS_DIRECTORY)
+                VCD43NRT_staging_directory = join(L2T_STARS_sources_directory, VCD43NRT_STAGING_DIRECTORY)
+                try:
+                    VCD43NRT_connection = VCD43NRT(
+                        working_directory=working_directory,
+                        download_directory=VCD43NRT_download_directory,
+                        mosaic_directory=VCD43NRT_mosaic_directory,
+                        GEOS5FP_download=GEOS5FP_download_directory,
+                        VNP09GA_directory=VCD43NRT_input_products_directory,
+                        VCD43NRT_directory=VCD43NRT_products_directory,
+                        VCD43NRT_staging_directory=VCD43NRT_staging_directory,
+                        mission=VCD43NRT_MISSION_PRIORITY[0],
+                        mission_priority=VCD43NRT_MISSION_PRIORITY,
+                        fallback_mode=True,
+                    )
+                except VCD43NRTCMRServerUnreachable as e:
+                    logger.exception(e)
+                    raise AuxiliaryServerUnreachable(
+                        "Unable to connect to the VIIRS CMR search service."
+                    )
+
             L2T_STARS_runconfig_filename = generate_L2T_STARS_runconfig(
                 L2T_LSTE_filename=L2T_LSTE_filename,
                 orbit=orbit,
@@ -444,26 +398,22 @@ def ECOv003_DL(runconfig_filename: str, tiles: List[str] = None) -> int:
                 model_directory=L2T_STARS_model_directory
             )
 
-            # Execute the L2T_STARS process (downloader mode)
-            # The 'sources_only=True' argument indicates that this call is primarily for downloading
-            # or preparing necessary source data for STARS, not full processing.
             exit_code = L2T_STARS(
                 runconfig_filename=L2T_STARS_runconfig_filename,
-                sources_only=True
+                sources_only=True,
+                HLS_connection=HLS_connection,
+                VCD43NRT_connection=VCD43NRT_connection,
             )
 
-            # Handle specific exit codes from L2T_STARS
             if exit_code == LAND_FILTER:
                 logger.warning(f"L2T_STARS reported that Sentinel tile {tile} is not on land. Skipping.")
-                continue # Continue to the next tile if it's a land filter issue
+                continue
 
-            # If L2T_STARS failed for any other reason, return the error code immediately
             if exit_code != 0:
                 logger.error(f"L2T_STARS failed for tile {tile} with exit code {exit_code}. Aborting.")
                 return exit_code
 
     except ECOSTRESSExitCodeException as exception:
-        # Catch and log specific ECOSTRESS exit code exceptions
         logger.exception(f"An ECOSTRESS specific error occurred: {exception}")
         exit_code = exception.exit_code
 
@@ -473,15 +423,12 @@ def ECOv003_DL(runconfig_filename: str, tiles: List[str] = None) -> int:
 def main(argv=sys.argv):
     """
     Main entry point for the ECOv003_DL PGE.
-    Parses command-line arguments and initiates the downloader process.
     """
-    # Configure colored logging for the main function
     cl.configure()
-    # Get logger for the main function
     logger = logging.getLogger(__name__)
 
     parser = argparse.ArgumentParser(
-        description=f"ECOSTRESS Collection 2 Downloader PGE ({__version__}).",
+        description=f"ECOSTRESS Collection 3 Downloader PGE ({__version__}).",
         formatter_class=argparse.RawTextHelpFormatter
     )
     parser.add_argument(
@@ -491,7 +438,7 @@ def main(argv=sys.argv):
     )
     parser.add_argument(
         "--tiles",
-        nargs='*', # 0 or more arguments
+        nargs='*',
         default=None,
         help="Optional: Space-separated list of specific Sentinel tile IDs (e.g., '30SWJ 30SXJ') "
              "to process. If not provided, all tiles in the run-config will be processed."
@@ -503,21 +450,18 @@ def main(argv=sys.argv):
         help="Show program's version number and exit."
     )
 
-    args = parser.parse_args(argv[1:]) # Parse arguments starting from the second element (skip script name)
+    args = parser.parse_args(argv[1:])
 
-    # Validate that the runconfig file exists
     if not exists(args.runconfig_filename):
         logger.error(f"Run-config file not found: {cl.file(args.runconfig_filename)}")
         return RUNCONFIG_FILENAME_NOT_SUPPLIED
 
-    logger.info(f"Starting ECOSTRESS Collection 2 Downloader PGE ({cl.val(__version__)})")
-    # Call the core ECOv003_DL function with parsed arguments
+    logger.info(f"Starting ECOSTRESS Collection 3 Downloader PGE ({cl.val(__version__)})")
     exit_code = ECOv003_DL(runconfig_filename=args.runconfig_filename, tiles=args.tiles)
-    logger.info(f"ECOSTRESS Collection 2 Downloader PGE finished with exit code: {cl.val(exit_code)}")
+    logger.info(f"ECOSTRESS Collection 3 Downloader PGE finished with exit code: {cl.val(exit_code)}")
 
     return exit_code
 
 
 if __name__ == "__main__":
-    # Entry point when the script is executed directly
     sys.exit(main(argv=sys.argv))
