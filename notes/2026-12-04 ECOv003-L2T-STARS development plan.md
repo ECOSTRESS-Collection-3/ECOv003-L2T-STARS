@@ -2,7 +2,7 @@
 
 **Repository:** `ECOSTRESS-Collection-3/ECOv003-L2T-STARS`  
 **Active Development Branch:** `fixing_downloader` (tracking `upstream/fixing_downloader`)  
-**Release Span:** `v1.0.1` (November 12, 2024) – `v1.20.0` (In Development, December 2026)  
+**Release Span:** `v1.0.1` (November 12, 2024) – `v1.20.0` (In Development, December 4, 2026)  
 **Open Tracking Issues:** [GH #96](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS/issues/96), [GH #99](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS/issues/99), [GH #100](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS/issues/100)  
 **Prior Closed Issues:** [GH #90](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS/issues/90), [GH #94](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS/issues/94), [GH #95](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS/issues/95)  
 **Reference I&T DAG Run:** `EcostressDAG_Col3.46000.0802.20261116T001911117` (807 logs scanned; 51 unique signatures)
@@ -11,11 +11,12 @@
 
 ## 1. Executive Summary for `v1.20.0`
 
-Release `v1.20.0` (developed on `fixing_downloader`) addresses the remaining performance, security, and operational deployment items identified after the `v1.18.0`/`v1.19.0` Rust fusion and JPSS cutover releases:
+Release `v1.20.0` (developed on `fixing_downloader`) addresses the remaining performance, security, documentation, and operational deployment items identified after the `v1.18.0`/`v1.19.0` Rust fusion and JPSS cutover releases:
 
-1. **Downloader & Scene-Level Connection Reuse ([GH #100](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS/issues/100)):** Eliminates ~4.5 minutes/tile of redundant client initialization and shared-filesystem metadata scanning overhead in `ECOv003_DL` / `L2T_STARS` (~3 hours $\rightarrow$ ~45 minutes per scene) by hoisting `SentinelTileGrid`, `HLS2Connection`, and `VCD43NRT` out of the per-tile loop and injecting them into `L2T_STARS(..., sources_only=True)` alongside upgraded `harmonized-landsat-sentinel~=2.4.0` and `VCD43NRT~=1.6.0` packages.
-2. **Rust PyO3 Security Upgrade ([GH #99](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS/issues/99)):** Updates `pyo3` (and paired `numpy` crate) in `Cargo.toml` and `Cargo.lock` from `0.23` to `>= 0.29.0` to remediate three Dependabot security advisories (`GHSA-36hh-v3qg-5jq4`, `GHSA-chgr-c6px-7xpp`, `GHSA-pph8-gcv7-4qj5`).
-3. **I&T Container Deployment & GEOS-5 FP Cache Purge ([GH #96](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS/issues/96)):** Deploys the `v1.20.0` wheel (incorporating the Rust default backend, `VCD43NRT` staging isolation, `granule_ID` posterior isolation, and downloader connection reuse) into `eco-level-2-3-4-application`, purges truncated `.nc4` files in `/runtime_ancillary/L2T_STARS_SOURCES/GEOS5FP_download/`, and re-queues failed I&T DAG tasks.
+1. **Downloader & Scene-Level Connection Reuse ([GH #100](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS/issues/100) — Implemented & Tested):** Eliminates ~4.5 minutes/tile of redundant client initialization and shared-filesystem metadata scanning overhead in `ECOv003_DL` / `L2T_STARS` (~3 hours $\rightarrow$ ~45 minutes per scene) by hoisting `SentinelTileGrid`, `HLS2Connection`, and `VCD43NRT` out of the per-tile loop and injecting them into `L2T_STARS(..., sources_only=True)` alongside upgraded `harmonized-landsat-sentinel~=2.4.0` and `VCD43NRT~=1.6.0` packages.
+2. **Rust PyO3 Security Upgrade ([GH #99](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS/issues/99) — Remaining Code Item):** Updates `pyo3` (and paired `numpy` crate) in `Cargo.toml` and `Cargo.lock` from `0.23` to `>= 0.29.0` to remediate three Dependabot security advisories (`GHSA-36hh-v3qg-5jq4`, `GHSA-chgr-c6px-7xpp`, `GHSA-pph8-gcv7-4qj5`).
+3. **Collection 3 Documentation & Rust Algorithmic Documentation (Completed — Ready to Commit):** Synchronized `ECOv003_L2_STARS_ATBD.md` and `ECOv003_L2_STARS_User_Guide.md` (plus `.sh` / `make compile-documentation` XeLaTeX builds) with the 10-layer Collection 3 COG specification, JPSS `VNP09GA`/`VJ109GA`/`VJ209GA` inputs, and Rust fusion backend; added comprehensive module/item Rust doc comments across `src/lib.rs`, `src/kalman.rs`, `src/covariance.rs`, `src/sobol.rs`, and `src/spatial.rs` (`make test-rust` and `make test` passing).
+4. **I&T Container Deployment & GEOS-5 FP Cache Purge ([GH #96](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS/issues/96) — Post-Merge Ops):** Deploys the `v1.20.0` wheel (incorporating the Rust default backend, `VCD43NRT` staging isolation, `granule_ID` posterior isolation, and downloader connection reuse) into `eco-level-2-3-4-application`, purges truncated `.nc4` files in `/runtime_ancillary/L2T_STARS_SOURCES/GEOS5FP_download/`, and re-queues failed I&T DAG tasks.
 
 ---
 
@@ -31,7 +32,7 @@ Release `v1.20.0` (developed on `fixing_downloader`) addresses the remaining per
 | **Epoch 1: C3 Forward-Processing Baseline** | Dec 2025 – Nov 2, 2026 | `v1.11.0` – `v1.12.1` | Julia `1.11.6` (isolated `GDAL_jll`) | Suomi NPP (`VNP43NRT`) | `v1.13.0` – `v1.18.0` |
 | **Epoch 2: JPSS Cutover & Dependency Alignment** | Nov 11 – Nov 17, 2026 | `v1.13.0` – `v1.17.0` | Julia `1.11.6` | JPSS Multi-Mission (`VCD43NRT`) | `v1.19.0` – `v1.20.3` |
 | **Epoch 2: Rust Fusion Core & I&T Hardening** | Nov 18 – Nov 24, 2026 | `v1.18.0` – `v1.19.0` | **Rust (`_stars_rust` default)** / Julia fallback | JPSS Multi-Mission (`VCD43NRT` + staging isolation) | `v1.21.0` – `v1.22.1` |
-| **Epoch 2: Downloader Reuse & Security Release** | Dec 2026 *(Planned)* | **`v1.20.0`** | **Rust (`_stars_rust`, `pyo3 >= 0.29.0`)** | JPSS Multi-Mission (`VCD43NRT~=1.6.0`, scene-reused) | `v1.22.1+` |
+| **Epoch 2: Downloader Reuse, Docs & Security Release** | Dec 2026 *(In Progress)* | **`v1.20.0`** | **Rust (`_stars_rust`, documented, `pyo3 >= 0.29.0`)** | JPSS Multi-Mission (`VCD43NRT~=1.6.0`, scene-reused) | `v1.22.1+` |
 
 ### 2.2 Chronological Release History
 
@@ -51,14 +52,17 @@ Release `v1.20.0` (developed on `fixing_downloader`) addresses the remaining per
   * **`v1.17.0` (2026-11-17):** Implemented coarse outage resilience and deterministic exit-code mapping (`VIIRS_GIVEUP_DAYS = 4`, exit codes `14`–`17`) plus offline verification (`test_bundle/` and `test_julia_output.py`).
   * **`v1.18.0` (2026-11-18):** Replaced the Julia fusion hot loop with a compiled Rust/PyO3 extension (`_stars_rust`, `FUSION_BACKEND = "rust"` default), isolated `VCD43NRT_staging_directory` to prevent multi-worker collisions, and downgraded `LandFilter` skips from `[ERROR]` to `[INFO]`.
   * **`v1.19.0` (2026-11-24):** Isolated intermediate posterior directories per `granule_ID` (`#94`), captured and logged Julia `stdout`/`stderr` on non-zero exit (`#95`), recorded `StandardMetadata.PGEVersion`, consolidated CLI entry points (`build_parser`, `main`), aligned `Dockerfile` with `mambaorg/micromamba:ubuntu24.04` (`libgdal-netcdf`, `libgdal-hdf5`), and expanded build-time GDAL/contract smoke tests.
-* **Phase 5 — Downloader Connection Reuse, `pyo3` Security Bump & I&T Rollout (`v1.20.0`, Dec 2026, In Progress):**
-  * **`v1.20.0` (Branch `fixing_downloader`):** Reuses `SentinelTileGrid`, `HLS2Connection`, and `VCD43NRT` across all tiles in a scene within `ECOv003_DL` / `L2T_STARS` (`#100`), upgrades `pyo3` to `>= 0.29.0` (`#99`), and ships the production wheel for the I&T container rollout and GEOS-5 FP cache cleanup (`#96`).
+* **Phase 5 — Downloader Connection Reuse, C3 Documentation, `pyo3` Security Bump & I&T Rollout (`v1.20.0`, Dec 2026, In Progress):**
+  * **`v1.20.0` (Branch `fixing_downloader`):**
+    * **Completed:** Scene-level reuse of `SentinelTileGrid`, `HLS2Connection`, and `VCD43NRT` across all tiles in `ECOv003_DL` / `L2T_STARS` with unit tests in `tests/test_ECOv003_DL.py` (`#100`).
+    * **Completed (Uncommitted on `fixing_downloader`):** Updated Collection 3 ATBD (`documentation/ECOv003_L2_STARS_ATBD.md` / `.pdf`) and User Guide (`documentation/ECOv003_L2_STARS_User_Guide.md` / `.pdf`), hardened `.sh` PDF render scripts, and added full Rust doc comments across `src/*.rs` (`make test-rust` and `make test` verified: 100 passed, 0 failed).
+    * **Remaining:** Upgrade `pyo3` and `numpy` crates in `Cargo.toml` / `Cargo.lock` to `>= 0.29.0` (`#99`), merge to `main`, tag `v1.20.0`, deploy to I&T container, and purge truncated GEOS-5 FP `.nc4` files (`#96`).
 
 ---
 
-## 3. Pending Tasks & Technical Explanations for `v1.20.0`
+## 3. Tasks & Technical Explanations for `v1.20.0`
 
-### 3.1 Task 1: Eliminate Per-Tile Redundant Client Initializations & Shared-Directory Scans ([GH #100](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS/issues/100))
+### 3.1 Task 1: Eliminate Per-Tile Redundant Client Initializations & Shared-Directory Scans ([GH #100](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS/issues/100)) — *Code & Unit Tests Complete*
 
 #### Problem & Root Cause
 Once `v1.18.0`/`v1.19.0` eliminated the Julia fusion compute bottleneck and `VCD43NRT` worker collisions, Collection 3 forward and reprocessing downloader runs (`ECOv003_DL`) still degraded from **~45 minutes to ~3 hours per scene** (~4.5 minutes of overhead per tile across ~32 tiles/scene) and stalled when ~100 downloader tasks ran concurrently:
@@ -70,24 +74,38 @@ Once `v1.18.0`/`v1.19.0` eliminated the Julia fusion compute bottleneck and `VCD
 2. **Concurrent Connection / Rate-Limit Saturation (~100 Tasks):**
    * When ~100 downloader tasks ran concurrently across forward and reprocessing streams, repeated outbound CMR session initializations and LP DAAC / Earthdata downloads saturated the ~100-connection per-IP limit on remote endpoints, causing active tasks to stall.
 
-#### Required Implementation & Action Items
-* [ ] **Inject & Reuse Connections in `ECOv003_L2T_STARS/L2T_STARS.py`:**
-  * Add optional keyword arguments `HLS_connection: HLS2Connection = None` and `VCD43NRT_connection: VCD43NRT = None` to `L2T_STARS()`.
-  * Only instantiate `HLS2Connection(...)` and `VCD43NRT(...)` when the corresponding argument is `None`, preserving 100% backward compatibility for standalone CLI/API calls.
-* [ ] **Hoist Grid & Lazily Reuse Connections Across Tiles in `ECOv003_L2T_STARS/ECOv003_DL.py`:**
-  * Instantiate `SentinelTileGrid(target_resolution=TARGET_RESOLUTION)` once before the tile loop.
-  * Lazily initialize `HLS_connection` and `VCD43NRT_connection` once upon encountering the first valid land tile in the scene (so ocean-only scenes make zero remote connections) and pass both into every `L2T_STARS(..., sources_only=True, HLS_connection=HLS_connection, VCD43NRT_connection=VCD43NRT_connection)` call.
-* [ ] **Verify Upstream Package Pins (`pyproject.toml`):**
-  * Confirm `"harmonized-landsat-sentinel~=2.4.0"` and `"VCD43NRT~=1.6.0"` (already pinned in `pyproject.toml`) are resolved in the build environment so upstream scoped temp-file cleanup accompanies scene-level connection reuse.
-* [ ] **Add Unit Tests (`tests/test_ECOv003_DL.py`):**
-  * Assert `SentinelTileGrid`, `HLS2Connection`, and `VCD43NRT` are each instantiated at most **once** across a multi-tile `ECOv003_DL` run.
-  * Assert `L2T_STARS` reuses injected `HLS_connection` and `VCD43NRT_connection` instances without constructing new ones, while still constructing them when omitted.
+#### Implementation & Verification Status
+* [x] **Inject & Reuse Connections in `ECOv003_L2T_STARS/L2T_STARS.py`:**
+  * Added optional keyword arguments `HLS_connection: HLS2Connection = None` and `VCD43NRT_connection: VCD43NRT = None` to `L2T_STARS()`, instantiating new connections only when `None`.
+* [x] **Hoist Grid & Lazily Reuse Connections Across Tiles in `ECOv003_L2T_STARS/ECOv003_DL.py`:**
+  * Hoisted `SentinelTileGrid(target_resolution=TARGET_RESOLUTION)` before the tile loop and lazily initialized `HLS_connection` and `VCD43NRT_connection` once on the first land tile (zero remote connections on ocean-only scenes).
+* [x] **Verify Upstream Package Pins (`pyproject.toml`):**
+  * Confirmed `"harmonized-landsat-sentinel~=2.4.0"` and `"VCD43NRT~=1.6.0"` are pinned and active in the build environment.
+* [x] **Add Unit Tests (`tests/test_ECOv003_DL.py`):**
+  * Verified `test_ecov003_dl_reuses_grid_and_connections_across_scene_tiles`, `test_ecov003_dl_ocean_only_scene_makes_zero_remote_connections`, and `test_l2t_stars_reuses_injected_connections_without_reinstantiating` all pass under `make test`.
 * [ ] **Operational / LP DAAC Follow-Up:**
   * Confirm with LP DAAC / CMR whether the per-IP concurrent connection limit (raised to 100 in Nov 2024) can be increased to 250, and throttle scheduler concurrency below the active limit during initial reprocessing catch-up.
 
 ---
 
-### 3.2 Task 2: Security Upgrade of `pyo3` in `Cargo.toml` / `Cargo.lock` ([GH #99](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS/issues/99))
+### 3.2 Task 2: Collection 3 Documentation & Rust Algorithmic Code Documentation — *Completed (Pending Git Commit)*
+
+#### Summary of Completed Changes
+* [x] **Update `documentation/ECOv003_L2_STARS_ATBD.md` & Render `ECOv003_L2_STARS_ATBD.pdf` (18 pages):**
+  * Updated release date (`December 4, 2026`), JPSS multi-mission inputs (`VNP09GA / VJ109GA / VJ209GA`), MGRS coarse grid alignments (`490 m` NDVI / `980 m` albedo), 10-layer metadata specifications (`NDVI-flag` and `albedo-flag` `Int32` indicators, `-9999` nodata), ZSTD-compressed COG `.zip` granule naming (`ECOv003_L2T_STARS_{TILE}_{YYYYMMDD}_{CC}.zip`), and XeLaTeX math formatting.
+* [x] **Update `documentation/ECOv003_L2_STARS_User_Guide.md` & Render `ECOv003_L2_STARS_User_Guide.pdf` (18 pages):**
+  * Expanded **Table 2** from 8 to 10 layers with native grid dimensions (`1,568 × 1,568` at 70 m; `224 × 224` at 490 m; `112 × 112` at 980 m), replaced outdated `cloud`/`water` mask claims with `NDVI-flag`/`albedo-flag` and upstream `Fmask` + coincident `L2T_LSTE` masking guidance, updated Collection 3 ZIP/COG naming and PNG/JSON/XML components, and added a Python `rioxarray`/`zip://` processing workflow.
+* [x] **Harden Documentation Build Scripts (`documentation/*.sh`):**
+  * Added `cd "$(dirname "$0")" || exit 1` and exit-code verification to `ECOv003_L2_STARS_User_Guide.sh` and `ECOv003_L2_STARS_ATBD.sh` so `make compile-documentation` executes reliably from any working directory.
+* [x] **Document Rust STARS Fusion Modules (`src/*.rs`):**
+  * Added module-level (`//!`) and item-level (`///`) Rust doc comments linking the implementation directly to the ATBD equations across `src/lib.rs` (PyO3 FFI boundary & GIL release), `src/kalman.rs` (moving-window state-space Kalman filter predict/update equations `(1a)`–`(6)`), `src/covariance.rs` ($N_{\text{eff}}$ Matérn scaling, temporal first-difference $\tau_i^2$ estimator, and exponential GP kernel), `src/sobol.rs` (Antonov–Saleev Gray-code 2D Sobol QMC background BAU subsampling), and `src/spatial.rs` (1-based MGRS indexing and half-open interval clipping).
+  * Verified via `make test-rust` (`cargo fmt -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked --release`) and `make test` (`100 passed, 7 skipped`).
+* [ ] **Commit Documentation & Rust Doc Comments to `fixing_downloader`:**
+  * Stage and commit `documentation/` and `src/*.rs` prior to or alongside the `pyo3` version bump.
+
+---
+
+### 3.3 Task 3: Security Upgrade of `pyo3` in `Cargo.toml` / `Cargo.lock` ([GH #99](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS/issues/99)) — *Next Up*
 
 #### Problem & Root Cause
 GitHub Dependabot flagged three security vulnerabilities in `Cargo.lock` where `pyo3` is currently pinned to `0.23` (`>= 0.1.0, < 0.24.1`):
@@ -102,15 +120,15 @@ GitHub Dependabot flagged three security vulnerabilities in `Cargo.lock` where `
 * [ ] **Inspect Dependency Tree & Update `Cargo.toml`:**
   * Run `cargo tree -i pyo3` to confirm direct (`pyo3`) and paired (`numpy` / `rust-numpy`) crate dependents.
   * Update `pyo3` to `"0.29"` (with `features = ["abi3-py311"]`) and `numpy` to `"0.29"` in `Cargo.toml` so both crates share the exact same `pyo3` minor version.
-* [ ] **Update PyO3 Deprecated APIs in `src/lib.rs`:**
-  * Replace deprecated `py.allow_threads(...)` calls with `py.detach(...)` (introduced in PyO3 `0.26+`) so `cargo clippy --locked --all-targets -- -D warnings` passes cleanly in CI.
+* [ ] **Verify PyO3 `0.29` API Compatibility in `src/lib.rs`:**
+  * Confirm `py.detach(...)` and `PyArray2::from_owned_array(py, ...)` compile cleanly without deprecation warnings under `cargo clippy --locked --all-targets -- -D warnings`.
 * [ ] **Regenerate `Cargo.lock` & Verify Build/Tests:**
   * Run `cargo update`, `make test-rust` (`cargo fmt -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked --release`), `make install`, and `make test`.
-  * Commit `Cargo.toml`, `Cargo.lock`, and `src/lib.rs`, then verify GitHub Dependabot clears all 3 alerts upon merge.
+  * Commit `Cargo.toml` and `Cargo.lock`, then verify GitHub Dependabot clears all 3 alerts upon merge.
 
 ---
 
-### 3.3 Task 3: I&T Container Deployment & Truncated GEOS-5 FP Cache Purge ([GH #96](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS/issues/96))
+### 3.4 Task 4: I&T Container Deployment & Truncated GEOS-5 FP Cache Purge ([GH #96](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS/issues/96))
 
 #### Problem & Root Cause
 Triage of 807 logs from I&T DAG run `EcostressDAG_Col3.46000.0802.20261116T001911117` showed 755 errors and 8,436 warnings caused by:
@@ -162,5 +180,5 @@ Triage of 807 logs from I&T DAG run `EcostressDAG_Col3.46000.0802.20261116T00191
 | **[GH #96](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS/issues/96)** (Log `#2`) | `INFO` | `Sentinel tile <TILE> is not on land. Skipping processing.` logged at `[ERROR]` in pre-`v1.18.0` builds (70 logs) | **Fixed in `v1.18.0`** (logged at `[INFO]`, exit code `11`); deploying in `v1.20.0` container. |
 | **[GH #96](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS/issues/96)** (Logs `#1, #5–#10, #13–#18, #27, #35–#51`) | `ERROR` / `WARNING` | `portal.nccs.nasa.gov` dropouts (`SSLEOFError`, `Errno 101`, `503`, `IncompleteRead`) leaving truncated `.nc4` files in `GEOS5FP_download/`, plus CMR `504 Gateway Time-out` | **Handled (Exit Codes `14`–`16`)** — Deploy `v1.20.0` container, purge truncated `.nc4` files in `/runtime_ancillary/L2T_STARS_SOURCES/GEOS5FP_download/`, and re-drive failed tasks. |
 | **[GH #99](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS/issues/99)** | Security | 3 Dependabot advisories (`GHSA-36hh-v3qg-5jq4`, `GHSA-chgr-c6px-7xpp`, `GHSA-pph8-gcv7-4qj5`) in `pyo3 < 0.24.1` | **Targeted for `v1.20.0`** — Upgrade `pyo3` & `numpy` crates to `>= 0.29.0` in `Cargo.toml` / `Cargo.lock`. |
-| **[GH #100](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS/issues/100)** | Performance | ~4.5 min/tile overhead (~3 hrs/scene) and ~100-task concurrency stalls from per-tile `HLS2Connection` / `VCD43NRT` re-initialization and shared-dir recursive `**/*.tmp` scans | **Targeted for `v1.20.0`** — Reuse `SentinelTileGrid`, `HLS2Connection`, and `VCD43NRT` across tiles in `ECOv003_DL` / `L2T_STARS` (`fixing_downloader`). |
+| **[GH #100](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS/issues/100)** | Performance | ~4.5 min/tile overhead (~3 hrs/scene) and ~100-task concurrency stalls from per-tile `HLS2Connection` / `VCD43NRT` re-initialization and shared-dir recursive `**/*.tmp` scans | **Implemented on `fixing_downloader`** — Reuse `SentinelTileGrid`, `HLS2Connection`, and `VCD43NRT` across tiles in `ECOv003_DL` / `L2T_STARS` (`tests/test_ECOv003_DL.py` passing). |
 | **[JET #88](https://github.com/ECOSTRESS-Collection-3/ECOv003-L3T-L4T-JET/issues/88)** (Logs `#4, #32–#34`) | Downstream | `JET3` deprecated `GEOS5FPConnection.wind_speed` / `Td_C` calls (`32TPS`, `32TPT`) and `.netrc` warnings | **Fixed in `JET3 v3.1.1` / `ECOv003-L3T-L4T-JET v1.22.1`**; awaiting container rebuild in `ecostress-level-2-3-4`. |
