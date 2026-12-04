@@ -27,7 +27,7 @@ If you use `ECOv003-L2T-STARS` in your research or software, please cite it usin
   year         = {2026},
   version      = {1.20.0},
   publisher    = {NASA Jet Propulsion Laboratory},
-  url          = {[https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS)}
+  url          = {https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS}
 }
 ```
 
@@ -140,9 +140,48 @@ ECOv003-L2T-STARS install-julia # Optional: install pinned Julia 1.11.6 runtime 
 | **Bug (`ERROR`)** | [ECOv003-L2T-STARS#94](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS/issues/94) | `OSError: raster file not found: .../L2T_STARS_MODEL/<TILE>/<DATE>/STARS_NDVI_<DATE>_<TILE>_70m.tif` | Concurrent workers processing different scenes on the same `(tile, date_UTC)` raced on `REMOVE_POSTERIOR = True` in shared `model_directory/<tile>/<date_UTC>`. | **Fixed in `v1.19.0`:** Intermediate posterior rasters are isolated per `granule_ID`. |
 | **Logging (`ERROR`)** | [ECOv003-L2T-STARS#95](https://github.com/ECOSTRESS-Collection-3/ECOv003-L2T-STARS/issues/95) | `RuntimeError: Julia data fusion failed for NDVI at tile <TILE> with exit code 1` | Legacy `--backend julia` subprocess output was not captured into the Python PGE `.log` file. | **Fixed in `v1.19.0`:** `process_julia_data_fusion.py` captures and logs `stdout`/`stderr` on failure; default `--backend rust` is recommended. |
 
-## 8. Release History & Operational Context
+## 8. Release History & Upstream Dependency Timeline
 
-`ECOv003-L2T-STARS` evolved from a monolithic Collection 2 port in November 2024 (`v1.0.1`) into a modular, multi-mission JPSS Product Generating Executable (PGE) backed by a compiled Rust data-fusion core (`v1.18.0`–`v1.20.0`) within the NASA JPL ECOSTRESS Science Data System (`ecostress-level-2-3-4`):
+`ECOv003-L2T-STARS` evolved from a monolithic Collection 2 port in November 2024 (`v1.0.1`) into a modular, multi-mission JPSS Product Generating Executable (PGE) backed by a compiled Rust data-fusion core (`v1.18.0`–`v1.20.0`) within the NASA JPL ECOSTRESS Science Data System (`ecostress-level-2-3-4`).
+
+### Version & Upstream Package Matrix
+
+The table below records every tagged release of `ECOv003-L2T-STARS` alongside the latest released PyPI versions of its upstream dependencies and sister Collection 3 packages at the timestamp of each release (`make show-version-history`):
+
+| STARS Release | Date (UTC) | `VCD43NRT` | `harmonized-landsat-sentinel` | `GEOS5FP` | `ECOv003-granules` | `ECOv003-exit-codes` | `ECOv003-CMR` | `rasters` | `sentinel-tiles` | `modland` | `colored-logging` | `ECOv003-L3T-L4T-JET` | `JET3` |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`v1.0.1`** | 2024-11-12 | — | `1.1.1` | `1.0.1` | — | — | — | `1.3.6` | `1.0.1` | `1.0.3` | `1.0.1` | — | — |
+| **`v1.1.0`** | 2025-06-24 | — | `1.2.1` | `1.1.1` | `1.3.0` | `1.1.0` | — | `1.6.0` | `1.0.2` | `1.1.2` | `1.0.1` | `1.0.1` | — |
+| **`v1.2.0`** | 2025-07-03 | — | `1.2.1` | `1.1.1` | `1.3.0` | `1.1.0` | — | `1.7.0` | `1.0.2` | `1.1.2` | `1.0.1` | `1.3.0` | — |
+| **`v1.3.0`** | 2025-07-09 | — | `1.4.1` | `1.1.1` | `1.3.0` | `1.1.0` | — | `1.7.0` | `1.0.2` | `1.1.2` | `1.0.1` | `1.6.0` | — |
+| **`v1.4.0`** | 2025-07-15 | — | `1.4.1` | `1.1.2` | `1.3.0` | `1.1.0` | — | `1.7.0` | `1.0.2` | `1.1.2` | `1.0.1` | `1.6.0` | — |
+| **`v1.4.1`** | 2025-07-16 | — | `1.4.1` | `1.1.2` | `1.3.0` | `1.1.0` | — | `1.7.0` | `1.0.2` | `1.1.2` | `1.0.1` | `1.6.0` | — |
+| **`v1.5.0`** | 2025-07-17 | — | `2.0.0` | `1.1.2` | `1.3.0` | `1.1.0` | — | `1.7.0` | `1.0.2` | `1.1.2` | `1.0.1` | `1.6.0` | — |
+| **`v1.6.0`** | 2025-07-18 | — | `2.0.0` | `1.1.2` | `1.5.0` | `1.1.0` | — | `1.7.0` | `1.0.2` | `1.1.2` | `1.0.1` | `1.6.0` | — |
+| **`v1.6.1`** | 2025-07-22 | — | `2.0.0` | `1.1.2` | `1.5.0` | `1.1.0` | — | `1.7.0` | `1.0.2` | `1.1.2` | `1.0.1` | `1.6.0` | — |
+| **`v1.7.0`** | 2025-07-29 | — | `2.0.0` | `1.2.2` | `1.5.0` | `1.1.0` | — | `1.8.0` | `1.0.2` | `1.1.2` | `1.0.1` | `1.6.2` | — |
+| **`v1.7.1`** | 2025-07-29 | — | `2.0.0` | `1.2.2` | `1.5.0` | `1.1.0` | — | `1.8.0` | `1.0.2` | `1.1.2` | `1.0.1` | `1.6.2` | — |
+| **`v1.7.2`** | 2025-08-15 | — | `2.0.0` | `1.2.3` | `1.5.0` | `1.1.0` | — | `1.9.0` | `1.0.2` | `1.1.2` | `1.0.1` | `1.7.1` | — |
+| **`v1.7.3`** | 2025-08-18 | — | `2.0.0` | `1.2.3` | `1.5.0` | `1.1.0` | — | `1.9.0` | `1.0.2` | `1.1.2` | `1.0.1` | `1.7.3` | — |
+| **`v1.7.4`** | 2025-09-08 | — | `2.0.0` | `1.2.3` | `1.6.0` | `1.1.0` | — | `1.11.0` | `1.0.2` | `1.1.2` | `1.0.1` | `1.7.3` | — |
+| **`v1.7.5`** | 2025-09-08 | — | `2.0.0` | `1.2.3` | `1.6.0` | `1.1.0` | — | `1.11.0` | `1.0.2` | `1.1.2` | `1.0.1` | `1.7.4` | — |
+| **`v1.8.0`** | 2025-09-11 | — | `2.0.0` | `1.2.3` | `1.7.0` | `1.1.0` | — | `1.12.3` | `1.0.2` | `1.1.2` | `1.0.1` | `1.8.0` | — |
+| **`v1.9.0`** | 2025-09-12 | — | `2.0.0` | `1.2.3` | `1.8.0` | `1.1.0` | — | `1.12.3` | `1.0.2` | `1.1.2` | `1.0.1` | `1.9.0` | — |
+| **`v1.9.1`** | 2025-09-23 | — | `2.0.0` | `1.2.3` | `1.8.0` | `1.1.0` | — | `1.12.3` | `1.0.2` | `1.1.2` | `1.0.1` | `1.9.0` | — |
+| **`v1.10.0`** | 2025-09-25 | — | `2.0.2` | `1.2.3` | `1.8.0` | `1.1.0` | — | `1.12.3` | `1.0.2` | `1.1.2` | `1.0.1` | `1.9.0` | — |
+| **`v1.11.0`** | 2025-12-02 | — | `2.1.0` | `2.3.0` | `1.13.1` | `1.1.0` | — | `1.16.1` | `1.0.2` | `1.1.2` | `1.0.1` | `1.13.0` | — |
+| **`v1.12.0`** | 2026-10-12 | — | `2.3.1` | `2.21.0` | `1.13.2` | `1.1.0` | — | `1.20.0` | `1.1.1` | `1.1.2` | `1.1.0` | `1.18.0` | `3.1.0` |
+| **`v1.12.1`** | 2026-10-19 | — | `2.3.1` | `2.21.0` | `1.13.2` | `1.1.0` | — | `1.20.0` | `1.1.1` | `1.1.2` | `1.1.0` | `1.18.0` | `3.1.0` |
+| **`v1.13.0`** | 2026-11-11 | `1.3.0` | `2.3.1` | `2.23.0` | `1.14.0` | `1.1.0` | `1.0.0` | `1.20.0` | `1.1.1` | `1.1.2` | `1.1.0` | `1.18.0` | `3.1.0` |
+| **`v1.14.0`** | 2026-11-11 | `1.3.0` | `2.3.1` | `2.23.0` | `1.14.0` | `1.1.0` | `1.0.0` | `1.20.0` | `1.1.1` | `1.1.2` | `1.1.0` | `1.19.0` | `3.1.0` |
+| **`v1.15.0`** | 2026-11-11 | `1.3.0` | `2.3.1` | `2.23.0` | `1.14.0` | `1.1.0` | `1.0.0` | `1.20.0` | `1.1.1` | `1.1.2` | `1.1.0` | `1.19.0` | `3.1.0` |
+| **`v1.16.0`** | 2026-11-12 | `1.3.0` | `2.3.1` | `2.23.0` | `1.14.0` | `1.1.0` | `1.0.0` | `1.20.0` | `1.1.1` | `1.1.2` | `1.1.0` | `1.19.0` | `3.1.0` |
+| **`v1.17.0`** | 2026-11-17 | `1.5.0` | `2.4.0` | `2.23.0` | `1.14.0` | `1.2.0` | `1.0.0` | `1.21.0` | `1.2.0` | `1.1.2` | `1.1.0` | `1.20.0` | `3.1.0` |
+| **`v1.18.0`** | 2026-11-18 | `1.6.0` | `2.4.0` | `2.24.0` | `1.14.0` | `1.2.0` | `1.0.0` | `1.21.0` | `1.2.0` | `1.2.0` | `1.1.0` | `1.20.3` | `3.1.0` |
+| **`v1.19.0`** | 2026-11-24 | `1.6.0` | `2.4.0` | `2.27.0` | `1.14.0` | `1.2.0` | `1.4.0` | `1.21.0` | `1.2.0` | `1.2.0` | `1.1.0` | `1.23.0` | `3.3.0` |
+| **`v1.20.0`** | 2026-12-04 | `1.6.0` | `2.4.0` | `2.27.0` | `1.14.0` | `1.2.0` | `1.4.0` | `1.21.0` | `1.2.0` | `1.2.0` | `1.1.0` | `1.23.0` | `3.3.0` |
+
+### Operational Epochs
 
 | Operational Epoch | Dates | `ECOv003-L2T-STARS` | Data Fusion Engine | Coarse VIIRS Source | Sister PGE (`ECOv003-L3T-L4T-JET`) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -150,7 +189,7 @@ ECOv003-L2T-STARS install-julia # Optional: install pinned Julia 1.11.6 runtime 
 | **Epoch 1: C3 Forward-Processing Baseline** | Dec 2025 – Nov 2, 2026 | `v1.11.0` – `v1.12.1` | Julia `1.11.6` (isolated `GDAL_jll`) | Suomi NPP (`VNP43NRT`) | `v1.13.0` – `v1.18.0` |
 | **Epoch 2: JPSS Cutover & Dependency Alignment** | Nov 11 – Nov 17, 2026 | `v1.13.0` – `v1.17.0` | Julia `1.11.6` | JPSS Multi-Mission (`VCD43NRT`) | `v1.19.0` – `v1.20.3` |
 | **Epoch 2: Rust Fusion Core & I&T Hardening** | Nov 18 – Nov 24, 2026 | `v1.18.0` – `v1.19.0` | **Rust (`_stars_rust` default)** / Julia fallback | JPSS Multi-Mission (`VCD43NRT` + staging isolation) | `v1.21.0` – `v1.22.1` |
-| **Epoch 2: Downloader Reuse & Security Release** | Dec 2026 | **`v1.20.0`** | **Rust (`_stars_rust`, `pyo3 >= 0.29.0`)** | JPSS Multi-Mission (`VCD43NRT~=1.6.0`, scene-reused) | `v1.22.1+` |
+| **Epoch 2: Downloader Reuse & Security Release** | Dec 2026 | **`v1.20.0`** | **Rust (`_stars_rust`, `pyo3 >= 0.29.0`)** | JPSS Multi-Mission (`VCD43NRT~=1.6.0`, scene-reused) | `v1.23.0+` |
 
 ### Phase 1: Collection 2 Port & Hybrid Python/Julia Prototype (`v1.0.1` – `v1.1.0`, Nov 2024 – Jun 2025)
 * **`v1.0.1` (2024-11-12):** Initial Collection 3 port duplicated from `ECOv002-L2T-STARS` as a hybrid Python/Julia package, housing the pipeline in a 1,777-line `L2T_STARS.py` module alongside inline `BRDF/`, `LPDAAC/`, `VIIRS/`, `VNP43NRT/`, `daterange/`, `timer/`, and `exit_codes.py` modules, and unifying `PGEVersion` with package version metadata.
@@ -172,7 +211,7 @@ ECOv003-L2T-STARS install-julia # Optional: install pinned Julia 1.11.6 runtime 
 * **`v1.17.0` (2026-11-17):** Added coarse outage latency resilience (`VIIRS_GIVEUP_DAYS = 4`, mapping outages deterministically to exit codes `14`–`17`) and offline verification (`test_bundle/` and `scripts/test_julia_output.py`).
 * **`v1.18.0` (2026-11-18):** Replaced the Julia data-fusion core with the compiled Rust/PyO3 extension (`_stars_rust` built with `maturin`, `faer`, and `rayon`—`40.4%` faster with bitwise `float32` parity across all 10 layers), added `VCD43NRT_staging_directory` isolation, and downgraded `LandFilter` logs to `[INFO]`.
 * **`v1.19.0` (2026-11-24):** Isolated intermediate posterior directories per `granule_ID` (`#94`), captured Julia subprocess `stderr`/`stdout` on failure (`#95`), added `StandardMetadata.PGEVersion`, standardized CLI/Docker/smoke-test structure with `ECOv003-L3T-L4T-JET`, aligned CI test matrices to Python `3.12`–`3.13`, and consolidated repository scripts, examples, and development notes.
-* **`v1.20.0` (2026-12-04):** Eliminated per-tile `SentinelTileGrid`, `HLS2Connection`, and `VCD43NRT` re-initializations in `ECOv003_DL` / `L2T_STARS` (`#100`), upgraded upstream dependencies to `harmonized-landsat-sentinel~=2.4.0` and `VCD43NRT~=1.6.0`, and bumped `pyo3` (and `numpy` crate) to `>= 0.29.0` to resolve Dependabot security advisories (`#99`).
+* **`v1.20.0` (2026-12-04):** Eliminated per-tile `SentinelTileGrid`, `HLS2Connection`, and `VCD43NRT` re-initializations in `ECOv003_DL` / `L2T_STARS` (`#100`), upgraded upstream dependencies to `harmonized-landsat-sentinel~=2.4.0`, `VCD43NRT~=1.6.0`, and `sentinel-tiles~=1.2.0`, and bumped `pyo3` (and `numpy` crate) to `>= 0.29.0` to resolve Dependabot security advisories (`#99`).
 
 ## 9. Acknowledgements
 
@@ -181,4 +220,3 @@ We thank [Evan Davis](https://github.com/evandjpl) (he/him, NASA Jet Propulsion 
 ## 10. References
 
 Schaaf, C. B. et al. (2017). *Algorithm Theoretical Basis Document for MODIS Bidirectional Reflectance Distribution Function and Albedo (MOD43) Products*. NASA. [Link to source](https://lpdaac.usgs.gov/documents/110/MOD43_ATBD.pdf)
-````[cite: 3, 4, 5]
