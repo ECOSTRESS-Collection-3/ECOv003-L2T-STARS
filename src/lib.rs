@@ -43,8 +43,7 @@ fn estimate_spatial_variance<'py>(
 
     let agg_scale = (coarse_cell_size / fine_cell_size).round() as usize;
     let n_eff = compute_n_eff(agg_scale, 2.0, 1.5);
-    let sp_var =
-        py.detach(|| fast_var_est(slice, nx, ny, nt, n_eff, min_num_obs, default_var));
+    let sp_var = py.detach(|| fast_var_est(slice, nx, ny, nt, n_eff, min_num_obs, default_var));
 
     let arr = ndarray::Array2::from_shape_vec((nx, ny), sp_var)
         .map_err(|e| PyValueError::new_err(format!("shape error: {e}")))?;
