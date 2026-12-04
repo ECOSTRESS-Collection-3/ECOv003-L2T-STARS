@@ -25,15 +25,26 @@ def test_test_bundle_manifest_and_files_exist():
 
 
 @pytest.mark.skipif(
-    os.environ.get("RUN_FULL_PGE_TEST") != "1" or shutil.which("julia") is None or not TEST_BUNDLE.exists(),
-    reason="set RUN_FULL_PGE_TEST=1 with julia and test_bundle present to run offline end-to-end PGE test",
+    os.environ.get("RUN_FULL_PGE_TEST") != "1" or not (TEST_BUNDLE / "inputs" / "ECOv003_L2T_LSTE_46862_004_11SPS_20261010T142849_01").exists(),
+    reason="set RUN_FULL_PGE_TEST=1 with full L2T_LSTE granule present in test_bundle/inputs to run end-to-end PGE test",
 )
 def test_l2t_stars_offline_bundle_end_to_end(tmp_path: Path):
+    import importlib
+    import sys
+    from unittest.mock import Mock
+
+    for mod_name in list(sys.modules):
+        if isinstance(sys.modules.get(mod_name), Mock):
+            del sys.modules[mod_name]
+
     from ECOv003_exit_codes import SUCCESS_EXIT_CODE
     from ECOv003_granules import open_granule
-    from ECOv003_L2T_STARS import L2T_STARS, generate_L2T_STARS_runconfig
-    from ECOv003_L2T_STARS.L2TSTARSConfig import L2TSTARSConfig
-    import ECOv003_L2T_STARS.L2T_STARS as l2t_mod
+    gen_rc_mod = importlib.reload(importlib.import_module("ECOv003_L2T_STARS.generate_L2T_STARS_runconfig"))
+    rc_cfg_mod = importlib.reload(importlib.import_module("ECOv003_L2T_STARS.L2TSTARSConfig"))
+    l2t_mod = importlib.reload(importlib.import_module("ECOv003_L2T_STARS.L2T_STARS"))
+    generate_L2T_STARS_runconfig = gen_rc_mod.generate_L2T_STARS_runconfig
+    L2TSTARSConfig = rc_cfg_mod.L2TSTARSConfig
+    L2T_STARS = l2t_mod.L2T_STARS
 
     work_dir = tmp_path / "work"
     sources_dir = work_dir / "L2T_STARS_SOURCES"

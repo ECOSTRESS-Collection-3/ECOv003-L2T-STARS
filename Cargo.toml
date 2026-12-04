@@ -13,9 +13,9 @@ default = []
 extension-module = ["pyo3/extension-module"]
 
 [dependencies]
-pyo3 = { version = "0.23", features = ["abi3-py311"] }
-numpy = "0.23"
-ndarray = "0.16"
+pyo3 = { version = "0.29", features = ["abi3-py311"] }
+numpy = "0.29"
+ndarray = "0.17"
 rayon = "1.10"
 faer = "0.20"
 indicatif = "0.17"
