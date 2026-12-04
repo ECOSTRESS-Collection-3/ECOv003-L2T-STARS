@@ -20,7 +20,7 @@ DOCKER_RUN_FLAGS ?= --platform linux/amd64
         docker-interactive docker-remove docker-clean \
         smoke-test smoke-test-cli smoke-test-python smoke-test-rust smoke-test-julia docker-smoke-test \
         test-rust test-julia install-julia \
-        compile-documentation repomix generate-history show-issues show-version-history
+        compile-documentation repomix generate-history show-issues show-version-history open-github
 
 # Clean up build artifacts and temporary files
 clean:
@@ -174,7 +174,7 @@ compile-documentation:
 	bash documentation/ECOv003_L2_STARS_User_Guide.sh
 
 repomix:
-	npx repomix -o ECOv003-L2T-STARS-repomix.xml --ignore "**/*.lock,**/*.md,**/*.txt,**/*.ipynb,**/Manifest.toml,*-repomix*.xml"
+	npx repomix -o ECOv003-L2T-STARS-repomix.xml --ignore "**/*.lock,notes/**,documentation/**/*.md,**/*.txt,**/*.ipynb,**/Manifest.toml,*-repomix*.xml"
 
 generate-history:
 	fish -c ' \
@@ -335,3 +335,6 @@ export VERSION_HISTORY_SCRIPT
 
 show-version-history:
 	@python -c "$$VERSION_HISTORY_SCRIPT"
+
+open-github:
+	gh browse -b $$(git branch --show-current)
