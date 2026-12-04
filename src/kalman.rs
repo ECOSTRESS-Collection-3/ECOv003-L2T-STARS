@@ -1,3 +1,33 @@
+//! Parallel block-wise Kalman filter solver for the STARS multi-sensor data fusion
+//! algorithm.
+//!
+//! # Algorithm Overview (ATBD Sections 3.4–3.5)
+//! STARS fuses high spatial resolution observations (HLS, 70 m target grid) with high
+//! temporal resolution coarse observations (VIIRS, 490 m for NDVI / 980 m for albedo)
+//! using a moving-window state-space Kalman filter:
+//!
+//! - **Augmented state vector** ($z_t = [x_t^T, b_t^T]^T \in \mathbb{R}^{n_f + n_b}$):
+//!   combines $n_f$ fine-scale 70 m pixel states $x_t$ (target core pixels, buffered
+//!   neighbors, and Sobol quasi-Monte Carlo background samples) with $n_b$ dynamic
+//!   coarse-sensor bias states $b_t$ centered on the target coarse cell $(k, l)$.
+//! - **State evolution (predict step)**:
+//!   - Fine-scale pixels follow a first-order autoregressive / Markov process
+//!     $x_t = \phi x_{t-1} + \omega_t$, where $\omega_t \sim \mathcal{N}(0, W_x)$ has
+//!     isotropic exponential spatial correlation $K(d) = \exp(-d / \sigma)$ scaled by
+//!     local day-to-day variability $\tau_i$ (`cov_scale`).
+//!   - Coarse-sensor bias states evolve as a random walk $b_t = b_{t-1} + \eta_t$ with
+//!     diagonal innovation variance $\sigma_b^2 = 10^{-6}$, reconciling systematic
+//!     radiometric offsets between VIIRS and HLS without static pre-calibration.
+//! - **Observation model (update step)**:
+//!   - Fine HLS observations directly measure individual 70 m pixels ($H_f x_t$).
+//!   - Coarse VIIRS observations measure the spatial mean over all 70 m pixels $A_j$
+//!     within coarse cell $j$ plus that cell's dynamic bias state:
+//!     $Y_{j,t}^c = \frac{1}{|A_j|} \sum_{i \in A_j} x_{i,t} + b_{j,t} + \epsilon_{j,t}^c$.
+//! - **Block-wise parallel execution**: Each coarse cell $(k, l)$ in the MGRS tile is
+//!   solved independently across a `rayon` thread pool, keeping matrix inversions
+//!   ($O(m^3)$ via `faer` Cholesky / LU) small and cache-local while retaining only
+//!   the posterior mean and standard deviation for the central coarse cell's pixels.
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
@@ -13,38 +43,73 @@ use crate::spatial::{
     bbox_from_centroid, find_all_ij_ext, find_overlapping_ext, get_sij_from_ij, merge_extents,
 };
 
+/// Input rasters, grid metadata, prior states, and covariance hyperparameters for
+/// running STARS Kalman filter fusion across a single MGRS tile.
 pub struct FusionInputs<'a> {
-    pub coarse_data: ArrayView3<'a, f64>, // (nx_c, ny_c, nt_c)
-    pub coarse_dates: &'a [usize],        // 1-based time indices
-    pub fine_data: ArrayView3<'a, f64>,   // (nx_f, ny_f, nt_f)
-    pub fine_dates: &'a [usize],          // 1-based time indices
+    /// Coarse-resolution VIIRS timeseries cube `(nx_c, ny_c, nt_c)` (490 m NDVI or 980 m albedo).
+    pub coarse_data: ArrayView3<'a, f64>,
+    /// 1-based assimilation day indices `[1..=n_times]` corresponding to each slice in `coarse_data`.
+    pub coarse_dates: &'a [usize],
+    /// Fine-resolution HLS timeseries cube `(nx_f, ny_f, nt_f)` resampled to the 70 m MGRS grid.
+    pub fine_data: ArrayView3<'a, f64>,
+    /// 1-based assimilation day indices `[1..=n_times]` corresponding to each slice in `fine_data`.
+    pub fine_dates: &'a [usize],
+    /// Center coordinate `[x, y]` of coarse grid cell `(1, 1)` in tile CRS.
     pub coarse_origin: [f64; 2],
+    /// Signed coarse pixel spacing `[dx, dy]` in meters (e.g., `[490.0, -490.0]`).
     pub coarse_csize: [f64; 2],
+    /// Center coordinate `[x, y]` of fine 70 m grid cell `(1, 1)` in tile CRS.
     pub fine_origin: [f64; 2],
+    /// Signed fine pixel spacing `[dx, dy]` in meters (`[70.0, -70.0]`).
     pub fine_csize: [f64; 2],
+    /// Prior fine-scale posterior mean `(nx_f, ny_f)` at $t = 0$.
     pub prior_mean: ArrayView2<'a, f64>,
+    /// Prior fine-scale posterior variance `(nx_f, ny_f)` at $t = 0$.
     pub prior_var: ArrayView2<'a, f64>,
+    /// Prior coarse-sensor bias mean `(nx_c, ny_c)` at $t = 0$.
     pub prior_bias_mean: ArrayView2<'a, f64>,
+    /// Prior coarse-sensor bias variance `(nx_c, ny_c)` at $t = 0$.
     pub prior_bias_var: ArrayView2<'a, f64>,
-    pub cov_scale: ArrayView2<'a, f64>, // model_pars[:, :, 1]
+    /// Spatially varying day-to-day process innovation scale $\tau_i$ `(nx_f, ny_f)` (`model_pars[:, :, 1]`).
+    pub cov_scale: ArrayView2<'a, f64>,
+    /// Spatial correlation range $\sigma$ (in meters, equal to coarse cell size) for the exponential GP kernel.
     pub coarse_cell_size: f64,
+    /// Total number of daily assimilation steps in the trailing window (typically 7 days).
     pub n_times: usize,
+    /// Maximum number of 2D Sobol quasi-Monte Carlo background BAUs sampled per window.
     pub nsamp: usize,
+    /// Spatial buffer radius around the target coarse cell, expressed in fine pixel units.
     pub window_buffer: f64,
+    /// Covariance weighting factor.
     pub cov_wt: f64,
+    /// Spatial range scaling parameter $\phi$.
     pub phi: f64,
+    /// First-order autoregressive state transition coefficient (`1.0` for random-walk state evolution).
     pub ar_par: f64,
+    /// Number of surrounding coarse-cell rings included in the moving window extent.
     pub nb_coarse: f64,
 }
 
+/// Fused posterior state estimates assembled across the full MGRS tile on the final target day.
 pub struct FusionOutputs {
+    /// Posterior mean NDVI or albedo `(nx_f, ny_f)` on the 70 m target grid.
     pub fused_mean: Array2<f64>,
+    /// Posterior 1-sigma uncertainty (standard deviation) `(nx_f, ny_f)` at 70 m.
     pub fused_sd: Array2<f64>,
+    /// Posterior dynamic coarse-sensor bias mean `(nx_c, ny_c)` at 490 m / 980 m.
     pub fused_bias: Array2<f64>,
+    /// Posterior coarse-sensor bias variance/uncertainty `(nx_c, ny_c)` at 490 m / 980 m.
     pub fused_bias_sd: Array2<f64>,
 }
 
-/// Port of Julia `coarse_fine_scene_fusion_cbias_pmap` + `coarse_fine_fusion_cbias_dict`.
+/// Executes block-wise STARS Kalman filter data fusion in parallel over all coarse grid cells.
+///
+/// Exact Rust port of Julia `coarse_fine_scene_fusion_cbias_pmap` + `coarse_fine_fusion_cbias_dict`:
+/// 1. Partitions the tile into `nx_c × ny_c` moving windows, one centered on each coarse cell `(k, l)`.
+/// 2. Solves each window's local state-space Kalman filter in parallel via [`solve_window`] on a
+///    `rayon` thread pool of `num_workers` threads.
+/// 3. Scatters each window's core target pixels (`7 × 7` for NDVI, `14 × 14` for albedo) and central
+///    coarse bias state into the output tile arrays.
 pub fn run_scene_fusion(inp: &FusionInputs<'_>, num_workers: usize) -> FusionOutputs {
     let t_total = Instant::now();
     let window_csize = inp.coarse_csize;
@@ -55,6 +120,7 @@ pub fn run_scene_fusion(inp: &FusionInputs<'_>, num_workers: usize) -> FusionOut
     let window_ndims = [inp.coarse_data.shape()[0], inp.coarse_data.shape()[1]];
     let target_ndims = [inp.fine_data.shape()[0], inp.fine_data.shape()[1]];
 
+    // Enumerate 1-based coarse cell coordinates (k, l) covering the entire MGRS tile.
     let n_win = window_ndims[0] * window_ndims[1];
     let mut win_indices = Vec::with_capacity(n_win);
     for k in 1..=window_ndims[0] {
@@ -87,6 +153,7 @@ pub fn run_scene_fusion(inp: &FusionInputs<'_>, num_workers: usize) -> FusionOut
     );
     let completed = AtomicUsize::new(0);
 
+    // Solve all coarse-cell moving windows concurrently.
     let t_solve = Instant::now();
     let results: Vec<WindowResult> = pool.install(|| {
         win_indices
@@ -117,6 +184,7 @@ pub fn run_scene_fusion(inp: &FusionInputs<'_>, num_workers: usize) -> FusionOut
     let solve_sec = t_solve.elapsed().as_secs_f64();
     pb.finish_and_clear();
 
+    // Stitch non-overlapping core predictions from every window into the tile-wide output grids.
     let t_assemble = Instant::now();
     let mut fused_mean = Array2::<f64>::zeros((target_ndims[0], target_ndims[1]));
     let mut fused_sd = Array2::<f64>::zeros((target_ndims[0], target_ndims[1]));
@@ -152,15 +220,32 @@ pub fn run_scene_fusion(inp: &FusionInputs<'_>, num_workers: usize) -> FusionOut
     }
 }
 
+/// Posterior state summary extracted from a single moving-window Kalman filter run.
 struct WindowResult {
+    /// 1-based `[i, j]` coordinates of the core 70 m pixels inside coarse cell `(k, l)`.
     target_ij: Vec<[usize; 2]>,
+    /// 1-based `[k, l]` coordinate of the central coarse cell.
     bias_ij: [usize; 2],
+    /// Posterior mean $m_T$ for each pixel in `target_ij`.
     target_mean: Vec<f64>,
+    /// Posterior standard deviation $\sqrt{\text{diag}(C_T)}$ for each pixel in `target_ij`.
     target_sd: Vec<f64>,
+    /// Posterior bias mean $b_{j, T}$ for the central coarse cell `(k, l)`.
     bias_mean: f64,
+    /// Posterior bias variance for the central coarse cell `(k, l)`.
     bias_sd: f64,
 }
 
+/// Builds and solves the local state-space Kalman filter for coarse cell `(k, l)`.
+///
+/// # Window Construction
+/// 1. **Core target pixels (`target_ij`)**: All 70 m pixels strictly inside coarse cell `(k, l)`
+///    ($49$ pixels for NDVI, $196$ for albedo). Placed at indices `0..n_kp` of the state vector.
+/// 2. **Spatial buffer (`ss_target`)**: Dense 70 m pixels within `window_buffer` pixels of the
+///    core cell to prevent edge artifacts across coarse cell boundaries.
+/// 3. **Quasi-Monte Carlo background (`ss_samp`)**: Up to `nsamp` 70 m pixels drawn via 2D Sobol
+///    sampling across `full_ext` (`nb_coarse` coarse-cell rings) to anchor the surrounding coarse
+///    bias states without solving the full dense tile.
 #[allow(clippy::too_many_arguments)]
 fn solve_window(
     inp: &FusionInputs<'_>,
@@ -176,6 +261,7 @@ fn solve_window(
     abs_fine_csize: [f64; 2],
     abs_coarse_csize: [f64; 2],
 ) -> WindowResult {
+    // 1. Define spatial extents: core coarse cell, dense fine buffer, and outer coarse neighborhood.
     let bbox_centroid = [
         window_origin[0] + (k - 1) as f64 * window_csize[0],
         window_origin[1] + (l - 1) as f64 * window_csize[1],
@@ -208,6 +294,7 @@ fn solve_window(
     ];
     let full_ext = merge_extents(&[ext_fine, ext_coarse, exx], sgn_target);
 
+    // 2. Assemble deduplicated fine-scale state indices: core -> buffer -> Sobol background.
     let target_ij = find_all_ij_ext(
         window_bbox[0],
         window_bbox[1],
@@ -249,6 +336,8 @@ fn solve_window(
     let n_kp = target_ij.len();
     let bau_xy = get_sij_from_ij(&bau_ij, target_origin, target_csize);
 
+    // 3. Identify all coarse cells intersecting `full_ext` and reorder so the target cell
+    //    `(k, l)` sits first at state index `nf`.
     let coarse_ij = find_all_ij_ext(
         full_ext[0],
         full_ext[1],
@@ -273,8 +362,10 @@ fn solve_window(
         }
     }
 
+    // Total state dimension n = nf (fine 70 m pixels) + nb (coarse bias states).
     let n = nf + nb;
 
+    // 4. Initialize state vector x_cur, posterior covariance p_cur, and process noise Q (W).
     let mut x_cur = vec![0.0f64; n];
     let mut p_cur = Mat::<f64>::zeros(n, n);
     let mut q_mat = Mat::<f64>::zeros(n, n);
@@ -288,7 +379,8 @@ fn solve_window(
         sqrt_pars[idx] = inp.cov_scale[[ii, jj]];
     }
 
-    // Q[1:nf, 1:nf] = cvs * exp_cor(target_coords', range, 1e-10) * cvs
+    // Fine-scale GP innovation covariance W_x (ATBD Eq. 2a):
+    // Q[r, c] = tau_r * exp(-dist(r, c) / coarse_cell_size) * tau_c, with small diagonal nugget 1e-10.
     let inv_range = 1.0 / inp.coarse_cell_size;
     for r in 0..nf {
         let sr = sqrt_pars[r];
@@ -304,7 +396,7 @@ fn solve_window(
         }
     }
 
-    // Bias states and diagonal process noise Q[(nf+1):end] = 1e-6
+    // Coarse bias states and diagonal random-walk innovation variance W_b = 1e-6 * I (ATBD Eq. 2b).
     let mut bias_ij_ordered = Vec::with_capacity(nb);
     let mut bias_xy_ordered = Vec::with_capacity(nb);
     for (b_pos, &orig_idx) in pp.iter().enumerate() {
@@ -317,6 +409,9 @@ fn solve_window(
         q_mat[(st, st)] = 1e-6;
     }
 
+    // 5. Precompute coarse spatial-aggregation weights H_coarse (ATBD Eq. 1a):
+    // Each row averages the active fine-scale BAUs falling inside coarse cell r:
+    // (1 / |A_r|) * sum_{i in A_r} x_{i, t}.
     let hx = abs_coarse_csize[0] / 2.0 + 1e-12;
     let hy = abs_coarse_csize[1] / 2.0 + 1e-12;
     let mut h_coarse = vec![0.0f64; nb * nf];
@@ -340,6 +435,7 @@ fn solve_window(
 
     let fine_is_identity = (abs_fine_csize[0] - abs_coarse_csize[0]).abs() < 1e-12 && nf == nb;
 
+    // Preallocate workspace buffers reused across all `n_times` daily Kalman filter steps.
     let mut x_pred = vec![0.0f64; n];
     let mut p_pred = Mat::<f64>::zeros(n, n);
     let max_m = nf + nb;
@@ -357,7 +453,10 @@ fn solve_window(
     let ar = inp.ar_par;
     let ar2 = ar * ar;
 
+    // 6. Forward recursive Kalman filter pass over days t = 1..=n_times (ATBD Eqs. 3–6).
     for t in 1..=inp.n_times {
+        // --- Predict Step (ATBD Eq. 4) ---
+        // Propagate fine states via x_pred = ar * x_cur and coarse bias states via random walk.
         for idx in 0..nf {
             x_pred[idx] = ar * x_cur[idx];
         }
@@ -375,10 +474,12 @@ fn solve_window(
             }
         }
 
+        // --- Assemble Available Observations y_t and Observation Matrix F_t (ATBD Eq. 3) ---
         y_vec.clear();
         err_vars.clear();
         let mut m = 0usize;
 
+        // Append cloud-free fine-resolution HLS observations (ATBD Eq. 1b: Y^f_{i,t} = x_{i,t} + eps^f).
         if let Some(f_pos) = inp.fine_dates.iter().position(|&d| d == t) {
             if fine_is_identity {
                 for (r, &[bi, bj]) in bau_ij.iter().enumerate() {
@@ -430,6 +531,7 @@ fn solve_window(
             }
         }
 
+        // Append coarse VIIRS observations (ATBD Eq. 1a: Y^c_{j,t} = mean(x_{A_j,t}) + b_{j,t} + eps^c).
         if let Some(c_pos) = inp.coarse_dates.iter().position(|&d| d == t) {
             for (r, &[ci, cj]) in bias_ij_ordered.iter().enumerate() {
                 let val = inp.coarse_data[[ci - 1, cj - 1, c_pos]];
@@ -451,20 +553,24 @@ fn solve_window(
             }
         }
 
+        // If no fine or coarse observations exist on day t, propagate prior mean and inflated
+        // covariance forward directly (m_t = m_{t-1}, C_t = C_{t-1} + W).
         if m == 0 {
             x_cur.copy_from_slice(&x_pred);
             p_cur.copy_from(&p_pred);
             continue;
         }
 
-        let ht = ht_buf.as_ref().submatrix(0, 0, m, n);
-        let h_t = h_t_buf.as_ref().submatrix(0, 0, n, m);
-        let mut hp_pt = hp_pt_buf.as_mut().submatrix_mut(0, 0, n, m);
-        let mut s_mat = s_buf.as_mut().submatrix_mut(0, 0, m, m);
+        // --- Kalman Gain & Posterior Update (ATBD Eqs. 5–6) ---
+        let ht = ht_buf.as_ref().submatrix(0, 0, m, n); // F_t (m x n)
+        let h_t = h_t_buf.as_ref().submatrix(0, 0, n, m); // F_t^T (n x m)
+        let mut hp_pt = hp_pt_buf.as_mut().submatrix_mut(0, 0, n, m); // P_pred * F_t^T
+        let mut s_mat = s_buf.as_mut().submatrix_mut(0, 0, m, m); // Innovation covariance S
         let mut rhs = rhs_buf.as_mut().submatrix_mut(0, 0, m, n);
-        let mut k_mat = k_buf.as_mut().submatrix_mut(0, 0, n, m);
-        let mut hp_pred = hp_pred_buf.as_mut().submatrix_mut(0, 0, m, n);
+        let mut k_mat = k_buf.as_mut().submatrix_mut(0, 0, n, m); // Kalman gain K_t
+        let mut hp_pred = hp_pred_buf.as_mut().submatrix_mut(0, 0, m, n); // F_t * P_pred
 
+        // hp_pt = P_pred * F_t^T
         matmul(
             hp_pt.as_mut(),
             p_pred.as_ref(),
@@ -474,6 +580,7 @@ fn solve_window(
             Parallelism::None,
         );
 
+        // Innovation covariance S = F_t * P_pred * F_t^T + V
         matmul(
             s_mat.as_mut(),
             ht,
@@ -486,6 +593,7 @@ fn solve_window(
             s_mat[(idx, idx)] += err_vars[idx];
         }
 
+        // Solve S * K_t^T = (P_pred * F_t^T)^T via Cholesky factorization (with LU fallback).
         for r in 0..m {
             for c in 0..n {
                 rhs[(r, c)] = hp_pt[(c, r)];
@@ -506,6 +614,7 @@ fn solve_window(
             }
         }
 
+        // Innovation residual: r_t = y_t - F_t * x_pred
         res_pred.clear();
         for r in 0..m {
             let mut hx = 0.0;
@@ -515,6 +624,7 @@ fn solve_window(
             res_pred.push(y_vec[r] - hx);
         }
 
+        // Posterior state mean update (ATBD Eq. 5): x_cur = x_pred + K_t * (y_t - F_t * x_pred)
         for r in 0..n {
             let mut delta = 0.0;
             for c in 0..m {
@@ -523,6 +633,7 @@ fn solve_window(
             x_cur[r] = x_pred[r] + delta;
         }
 
+        // Posterior covariance update (ATBD Eq. 6): P_cur = P_pred - K_t * (F_t * P_pred)
         matmul(
             hp_pred.as_mut(),
             ht,
@@ -543,6 +654,8 @@ fn solve_window(
         );
     }
 
+    // 7. Extract posterior estimates for the central coarse cell's target 70 m pixels (0..n_kp)
+    //    and central coarse bias state (index `nf`).
     let mut target_mean = Vec::with_capacity(n_kp);
     let mut target_sd = Vec::with_capacity(n_kp);
     for idx in 0..n_kp {
