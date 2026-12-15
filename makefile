@@ -24,7 +24,7 @@ DOCKER_RUN_FLAGS ?= --platform linux/amd64
 
 # Clean up build artifacts and temporary files
 clean:
-	rm -rf *.o *.out *.log
+	rm -rf *.o *.out *.log *.patch
 	rm -rf build/
 	rm -rf dist/
 	rm -rf target/
@@ -174,8 +174,16 @@ compile-documentation:
 	bash documentation/ECOv003_L2_STARS_User_Guide.sh
 
 repomix:
-	npx repomix -o ECOv003-L2T-STARS-repomix.xml --ignore "**/*.lock,notes/**,documentation/**/*.md,**/*.txt,**/*.ipynb,**/Manifest.toml,*-repomix*.xml"
-
+	rm -f $(PACKAGE_NAME)-repomix*.md
+	npx repomix -o $(PACKAGE_NAME)-repomix.md \
+		--style markdown \
+		--compress \
+		--remove-comments \
+		--remove-empty-lines \
+		--split-output 80kb \
+		--include "pyproject.toml,Cargo.toml,$(MODULE_NAME)/*.py,$(MODULE_NAME)/*.pyi,$(MODULE_NAME)/*.jl,src/**" \
+		--ignore "target/**,tests/**,**/*.xml,README.md,makefile,Dockerfile,LICENSE,documentation/**"
+				
 generate-history:
 	fish -c ' \
 		git fetch --tags --quiet; \
@@ -298,7 +306,8 @@ def get_git_releases():
 def get_declared_pins(rev):
     try:
         raw = subprocess.check_output(["git", "show", f"{rev}:pyproject.toml"], text=True, stderr=subprocess.DEVNULL)
-        deps = tomllib.loads(raw).get("project", {}).get("dependencies", [])
+        parsed = tomllib.loads(raw)
+        deps = parsed.get("project", {}).get("dependencies", []) + parsed.get("project", {}).get("optional-dependencies", {}).get("dev", [])
     except Exception:
         return {}
     pins = {}
